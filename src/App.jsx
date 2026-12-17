@@ -1,40 +1,63 @@
 import { DollarSign, Gauge, HandCoins, Pen, Plus, Save, Scale, Trash, TrendingDown, TrendingUp } from 'lucide-react';
 import './App.css'
-import { useState,useRef, useEffect } from "react";
+import { useState,useRef } from "react";
 import { toast } from "@/components/ui/toast"
+
+
+
+function generatePurchaseId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const readPurchasesFromStorage=()=> {
+    try{
+      const raw=localStorage.getItem("purchases");
+      const parsed=raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    }
+    catch{
+      return [];
+    }
+  }
 function App() {
-  const [generalGoldPrice, setGeneralGoldPrice] = useState(null);
-  const [purchases, setPurchases] = useState([]);
+  const [generalGoldPrice, setGeneralGoldPrice] = useState(()=> {
+    try{
+      const saved=Number(localStorage.getItem("generalGoldPrice"));
+      return saved >0 ? saved :null;
+    }
+    catch{
+      return null;
+    }
+  });
+  const [purchases, setPurchases] = useState(readPurchasesFromStorage);
   const [editingId, setEditingId] = useState(null);
   const price=useRef();
   const numberOfGrams=useRef();
   const pricePerGram=useRef();
 
+
+  
   
 
 
-  useEffect(() => { 
-    let generalGoldPrice = localStorage.getItem("generalGoldPrice");
-    if(!generalGoldPrice) {
-      localStorage.setItem("generalGoldPrice", 100);
-      generalGoldPrice = 100;
-    }
-    setGeneralGoldPrice(generalGoldPrice);
-
-    let purchases = localStorage.getItem("purchases");
-    if(!purchases) {
-      localStorage.setItem("purchases", JSON.stringify([]));
-    } else {
-      purchases = JSON.parse(purchases);
-      setPurchases(purchases);
-    }
-  }, []);
 
    
   const handleSave = () => {
-    if(!price.current?.value) return;
-    localStorage.setItem("generalGoldPrice", price.current?.value);
-    setGeneralGoldPrice(price.current?.value);
+    const value = Number(price.current?.value);
+    if(!(value > 0)) {
+    toast.add({
+      type: "error",
+      title: "Invalid price",
+      description: "Please enter a price greater than zero.",
+      priority: "high",
+    });
+    return;
+    }
+    localStorage.setItem("generalGoldPrice", String(value));
+    setGeneralGoldPrice(value);
    
     toast.add({
       type: "success",
@@ -45,9 +68,13 @@ function App() {
   }
 
 
-  const handleSavePurchase = () => {
+
+  const handleSavePurchase = (e) => {
+    e.preventDefault();
+    const latestPurchases = readPurchasesFromStorage();
     const grams = numberOfGrams.current.value;
     const perGram = pricePerGram.current.value;
+
 
     if (!grams || !perGram) {
       toast.add({
@@ -59,9 +86,20 @@ function App() {
       return;
     }
 
+    if(Number(grams) <= 0 || Number(perGram) <= 0) {
+      toast.add({
+        type: "error",
+        title: "Invalid values",
+        description: "Please enter valid positive numbers for grams and price per gram.",
+        priority: "high",
+      });
+      return;
+    }
+
+    
+
     if (editingId !== null) {
-      // حالة التعديل: تحديث العنصر الموجود بنفس ID
-      const updatedPurchases = purchases.map((purchase) =>
+      const updatedPurchases = latestPurchases.map((purchase) =>
         purchase.id === editingId
           ? {
               ...purchase,
@@ -71,6 +109,9 @@ function App() {
             }
           : purchase
       );
+      if(!Array.isArray(updatedPurchases)){
+        return;
+      }
 
       setPurchases(updatedPurchases);
       localStorage.setItem("purchases", JSON.stringify(updatedPurchases));
@@ -82,16 +123,18 @@ function App() {
         description: "Purchase updated successfully!",
       });
     } else {
-      // حالة الإضافة الجديدة
       const newPurchase = {
-        id: crypto.randomUUID ? crypto.randomUUID() : Date.now(),
+        id:  generatePurchaseId(),
         numberOfGrams: grams,
         pricePerGram: perGram,
         totalPrice: Number(grams) * Number(perGram),
         date: new Date().toLocaleString(),
       };
 
-      const updatedPurchases = [...purchases, newPurchase];
+      const updatedPurchases = [...latestPurchases, newPurchase];
+      if(!Array.isArray(updatedPurchases)){
+        return;
+      }
       setPurchases(updatedPurchases);
       localStorage.setItem("purchases", JSON.stringify(updatedPurchases));
 
@@ -116,7 +159,8 @@ function App() {
 
 
   const handleDeletePurchase=(id)=> {
-    const updatedPurchases = purchases.filter((purchase) => purchase.id !== id);
+    const latestPurchases = readPurchasesFromStorage();
+    const updatedPurchases = latestPurchases.filter((purchase) => purchase.id !== id);
     setPurchases(updatedPurchases);
     localStorage.setItem("purchases", JSON.stringify(updatedPurchases));
     
@@ -134,7 +178,8 @@ function App() {
   }
 
   const handleUpdatePurchase=async (id)=> {
-    const selectedPurchase = purchases.find((purchase) => purchase.id === id);
+    const latestPurchases = readPurchasesFromStorage();
+    const selectedPurchase = latestPurchases.find((purchase) => purchase.id === id);
     if (!selectedPurchase) return;
 
     setEditingId(id);
@@ -142,6 +187,8 @@ function App() {
     pricePerGram.current.value = selectedPurchase.pricePerGram;
 
   }
+
+
   const handleCancelEdit = () => {
     setEditingId(null);
     numberOfGrams.current.value = "";
@@ -189,9 +236,12 @@ function App() {
               <div className="flex items-baseline gap-1.5 mt-4">
                 <DollarSign color="#e8cb3a" size={22} className="self-center" />
                 <p className="text-yellow-50 text-3xl font-bold tabular-nums">
-                  {generalGoldPrice}
+                  {generalGoldPrice ?? "Price not set"}
                 </p>
-                <span className="text-sm text-yellow-200/80">/ gram</span>
+                {generalGoldPrice !== null && (
+                  <span className="text-sm text-yellow-200/80">/ gram</span>
+                )}
+                
               </div>
             </div>
 
@@ -209,7 +259,9 @@ function App() {
                   />
                   <input
                     ref={price}
-                    defaultValue={generalGoldPrice}
+                    defaultValue={generalGoldPrice ?? ""}
+                    min={0}
+                    step="any"
                     type="number"
                     className="w-full border border-gray-300 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent py-2.5 pl-9 pr-3 bg-gray-50 rounded-lg tabular-nums"
                   />
@@ -253,7 +305,8 @@ function App() {
                   />
                   <input
                     type="number"
-                    min={1}
+                    min={0}
+                    step="any"
                     ref={numberOfGrams}
                     placeholder="e.g. 10"
                     className="w-full border border-gray-300 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent py-2.5 pl-10 pr-3 bg-gray-50 rounded-lg tabular-nums"
@@ -273,7 +326,8 @@ function App() {
                   />
                   <input
                     type="number"
-                    min={1}
+                    min={0}
+                    step="any"
                     ref={pricePerGram}
                     placeholder="e.g. 150"
                     className="w-full border border-gray-300 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent py-2.5 pl-10 pr-3 bg-gray-50 rounded-lg tabular-nums"
@@ -286,7 +340,7 @@ function App() {
               <p className="text-xs sm:text-sm text-gray-500">
                 {editingId !== null
                   ? "Update the values below and save your changes."
-                  : "Enter the amount you paid for the full weight."}
+                  : "Enter the gold weight and price per gram."}
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -322,6 +376,8 @@ function App() {
             <div className="flex items-center gap-2 bg-white border border-gray-200 px-3.5 py-1.5 rounded-lg shadow-sm font-semibold text-sm sm:text-base">
               <HandCoins className="text-amber-500" size={20} />
               <span className="text-gray-600">Profit:</span>
+              
+              {generalGoldPrice !== null ?
               <span
                 className={`font-bold tabular-nums ${
                   totalProfit > 0
@@ -332,9 +388,19 @@ function App() {
                 }`}
               >
                 ${totalProfit.toFixed(2)}
+              </span> :
+              <span  className={`font-bold tabular-nums  text-gray-500`}>
+               not set
               </span>
-              {totalProfit > 0 && <TrendingUp className="text-emerald-600" size={18} />}
-              {totalProfit < 0 && <TrendingDown className="text-rose-600" size={18} />}
+              }
+              {generalGoldPrice !== null && (
+                <>
+                  {totalProfit > 0 && <TrendingUp className="text-emerald-600" size={18} />}
+                  {totalProfit < 0 && <TrendingDown className="text-rose-600" size={18} />}
+                </>
+              )}
+              
+              
             </div>
           </div>
 
@@ -365,11 +431,15 @@ function App() {
                     </p>
                     <p className="tabular-nums font-semibold">
                       <span className="text-amber-600 font-semibold">$</span>
-                      {purchase.totalPrice}
+                      {purchase.totalPrice.toFixed(2)}
                     </p>
                     <p className='flex items-center justify-center tabular-nums gap-3'>
-                      <Pen color="#e8cb3a" size={20} onClick={()=> handleUpdatePurchase(purchase.id)}/>
-                      <Trash color="#c23215"  size={20} onClick={()=> handleDeletePurchase(purchase.id)}/>
+                      <button type="button" onClick={()=> handleUpdatePurchase(purchase.id)} title='update purchase item'>
+                        <Pen color="#e8cb3a" size={20}/>
+                      </button>
+                      <button type='button' onClick={()=> handleDeletePurchase(purchase.id)} title='delete purchase item'>
+                        <Trash color="#c23215"  size={20} />
+                      </button>
                     </p>
                   </div>
                 ))}
